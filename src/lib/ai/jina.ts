@@ -64,13 +64,13 @@ interface JinaEmbeddingResponse {
   data?: { index?: number; embedding?: number[] }[];
 }
 
-/** Parses the Retry-After header (seconds or HTTP-date); preserving cooldowns up to 5 minutes. */
+/** Parses the Retry-After header (seconds or HTTP-date); capped for safety. */
 function parseRetryAfter(value: string | null): number | undefined {
   if (!value) return undefined;
   const seconds = Number(value);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 300_000);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 30_000);
   const date = Date.parse(value);
-  if (!Number.isNaN(date)) return Math.min(Math.max(date - Date.now(), 0), 300_000);
+  if (!Number.isNaN(date)) return Math.min(Math.max(date - Date.now(), 0), 30_000);
   return undefined;
 }
 

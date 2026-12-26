@@ -91,40 +91,10 @@ export function UploadDialog({ open, onOpenChange, userId, aiConfigured, onUploa
         if (!lower.endsWith('.pdf') && !lower.endsWith('.epub')) {
           throw new Error('Only PDF and EPUB files are supported');
         }
-        function sanitizeStorageFilename(filename: string): string {
-  const replacements: Record<string, string> = {
-    æ: 'ae',
-    Æ: 'AE',
-    œ: 'oe',
-    Œ: 'OE',
-    ø: 'o',
-    Ø: 'O',
-    ł: 'l',
-    Ł: 'L',
-    ß: 'ss',
-    đ: 'd',
-    Đ: 'D',
-  };
 
-  const extension = filename.match(/\.(pdf|epub)$/i)?.[0] ?? '';
-  let baseName = filename.slice(0, filename.length - extension.length);
-
-  baseName = baseName
-    .replace(/[æÆœŒøØłŁßđĐ]/g, char => replacements[char] ?? char)
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9._ -]/g, '-')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 180);
-
-  return `${baseName || 'book'}${extension}`;
-}
         setItemState(item.id, { state: 'uploading' });
         const bookId = crypto.randomUUID();
-        // const safeName = target.name.replace(/[/\\?%*:|"<>]/g, '-');
-        const safeName = sanitizeStorageFilename(target.name);
+        const safeName = target.name.replace(/[/\\?%*:|"<>]/g, '-');
         const storagePath = `${authUserId}/${bookId}/${safeName}`;
 
         const { error: uploadError } = await supabase.storage

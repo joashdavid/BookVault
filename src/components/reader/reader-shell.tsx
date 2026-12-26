@@ -229,7 +229,7 @@ export function ReaderShell({
     >
       {/* Header */}
       {chromeVisible ? (
-        <header className="flex h-12 flex-wrap items-center gap-2 border-b bg-card px-3 py-2">
+        <header className="flex min-h-12 flex-wrap items-center gap-1.5 border-b bg-card px-2 py-2 sm:gap-2 sm:px-3">
           <Button asChild variant="ghost" size="icon" aria-label="Back" data-testid="reader-back">
             <Link href={backHref}>
               <ArrowLeft />
@@ -254,10 +254,10 @@ export function ReaderShell({
             data-testid="bookmark-add-button"
           >
             <BookmarkIcon className={cn('h-4 w-4', bookmarkForCurrent && 'fill-current')} />
-            Bookmark
+            <span className="hidden sm:inline">Bookmark</span>
           </Button>
-          <Button variant="outline" size="sm" onClick={markCompleted} disabled={status === 'completed'}>
-            {status === 'completed' ? 'Completed ✓' : 'Mark completed'}
+          <Button variant="outline" size="sm" className="px-2 text-xs sm:px-3 sm:text-sm" onClick={markCompleted} disabled={status === 'completed'}>
+            {status === 'completed' ? 'Done ✓' : <><span className="sm:hidden">Complete</span><span className="hidden sm:inline">Mark completed</span></>}
           </Button>
 
           <div className="mx-1 h-6 w-px bg-border" aria-hidden="true" />
@@ -268,7 +268,7 @@ export function ReaderShell({
             onClick={() => setPanel(panel === 'annotations' ? 'none' : 'annotations')}
             data-testid="annotations-toggle"
           >
-            <NotebookPen /> Notes & bookmarks
+            <NotebookPen className="h-4 w-4" /> <span className="hidden sm:inline">Notes & bookmarks</span><span className="sm:hidden">Notes</span>
           </Button>
           <Button
             variant={panel === 'ai' ? 'secondary' : 'ghost'}
@@ -278,12 +278,12 @@ export function ReaderShell({
             title={aiConfigured ? 'Ask the AI about this book' : 'AI is not configured on the server'}
             data-testid="ai-toggle"
           >
-            <Sparkles /> Ask AI
+            <Sparkles className="h-4 w-4" /> <span className="hidden sm:inline">Ask AI</span><span className="sm:hidden">AI</span>
           </Button>
-          <Button variant="ghost" size="icon" onClick={toggleFullscreen} aria-label="Toggle fullscreen" data-testid="reader-fullscreen">
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={toggleFullscreen} aria-label="Toggle fullscreen" data-testid="reader-fullscreen">
             {fullscreen ? <Minimize /> : <Maximize />}
           </Button>
-          <Button variant="ghost" size="icon" onClick={toggleChrome} aria-label="Hide controls">
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={toggleChrome} aria-label="Hide controls">
             <X />
           </Button>
         </header>
@@ -297,8 +297,8 @@ export function ReaderShell({
       )}
 
       {/* Body */}
-      <div className="flex min-h-0 flex-1">
-        <div className="relative flex min-w-0 flex-1 flex-col reader-surface">
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden reader-surface">
           {file.format === 'pdf' ? (
             <PdfReader
               fileUrl={fileUrl}
@@ -393,7 +393,7 @@ export function ReaderShell({
 
       {/* progress footer */}
       {chromeVisible ? (
-        <footer className="flex items-center gap-3 border-t bg-card px-3 py-1.5 text-xs text-muted-foreground">
+        <footer className="flex shrink-0 items-center gap-2 border-t bg-card px-2 py-1.5 text-xs text-muted-foreground sm:gap-3 sm:px-3">
           <span className="capitalize">{status.replace('_', ' ')}</span>
           <div className="h-1 flex-1 overflow-hidden rounded-full bg-secondary">
             <div className="h-full bg-primary transition-all" style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />

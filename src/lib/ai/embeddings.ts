@@ -3,9 +3,8 @@ import { withRetry } from './retry';
 import { ApiError } from '@/lib/api';
 
 // Adaptive batching: starts here, halves on rate limits, recovers on success.
-export const INITIAL_BATCH_SIZE = 8;
-export const MIN_BATCH_SIZE = 2;
-export const MAX_BATCH_SIZE = 16;
+export const INITIAL_BATCH_SIZE = 64;
+const MIN_BATCH_SIZE = 8;
 // jina-embeddings-v5-text-nano has an 8K-token context; 6k chars stays safely
 // inside it even for dense text.
 const MAX_INPUT_CHARS = 6_000;
@@ -68,48 +67,52 @@ async function embedBatch(
   if (texts.length === 0) return [];
   const dimensions = getEmbeddingDimensions();
   const embeddings: number[][] = [];
-  // Cursor-based batching ensures adapting the batch size never skips inputs.
-  let cursor = 0;
-  let runBatchSize = Math.min(MAX_BATCH_SIZE, Math.max(MIN_BATCH_SIZE, batchSize));
 
-  while (cursor < texts.length) {
+  for (let start = 0; start < texts.length; start += batchSize) {
     const batch = texts
-      .slice(cursor, cursor + runBatchSize)
+      .slice(start, start + batchSize)
       .map((text) => (text.length > MAX_INPUT_CHARS ? text.slice(0, MAX_INPUT_CHARS) : text));
 
     let vectors: number[][];
     try {
       vectors = await withRetry(() => jinaEmbed(batch, taskType, dimensions), {
-        label: `jina embeddings (${taskType}, batch=${batch.length})`,
-        maxAttempts: Number(process.env.JINA_RETRY_MAX_ATTEMPTS) || 5,
-        baseDelayMs: Number(process.env.JINA_RETRY_BASE_DELAY_MS) || 2_000,
-        maxDelayMs: Number(process.env.JINA_RETRY_MAX_DELAY_MS) || 60_000,
+        label: `jina embeddings (${taskType})`,
       });
     } catch (error) {
+      // Rate limited even after retries → ask for smaller batches next time.
       if ((error as { status?: number }).status === 429) {
-        runBatchSize = Math.max(MIN_BATCH_SIZE, Math.floor(runBatchSize / 2));
-        batchSize = Math.min(batchSize, runBatchSize);
-        console.warn(`[embeddings] rate limited; next batch size=${runBatchSize}`);
+        batchSize = Math.max(MIN_BATCH_SIZE, Math.floor(batchSize / 2));
+        console.warn(`[embeddings] rate limited — adaptive batch size reduced to ${batchSize}`);
       }
       console.error(`[embeddings] ${describeForLogs(error)}`);
       throw sanitizeProviderError(error);
     }
 
     if (vectors.length !== batch.length) {
-      throw new ApiError(502, 'The embedding provider returned fewer vectors than inputs. Please try again.', 'embeddings_count_mismatch');
+      throw new ApiError(
+        502,
+        'The embedding provider returned fewer vectors than inputs. Please try again.',
+        'embeddings_count_mismatch'
+      );
     }
     for (const vector of vectors) {
       if (vector.length !== dimensions || vector.some((value) => !Number.isFinite(value))) {
-        throw new ApiError(502, `The embedding provider returned a vector of the wrong shape (expected ${dimensions} dimensions). Verify JINA_EMBEDDING_DIMENSIONS matches the model output.`, 'embeddings_dimension_mismatch');
+        throw new ApiError(
+          502,
+          `The embedding provider returned a vector of the wrong shape (expected ${dimensions} dimensions). Verify JINA_EMBEDDING_DIMENSIONS matches the model output.`,
+          'embeddings_dimension_mismatch'
+        );
       }
       embeddings.push(vector);
     }
 
-    cursor += batch.length;
-    if (runBatchSize < MAX_BATCH_SIZE) runBatchSize = Math.min(MAX_BATCH_SIZE, runBatchSize + 1);
-    batchSize = runBatchSize;
-    onProgress?.(cursor, texts.length);
+    // Success after a reduction → gently grow the batch back.
+    if (batchSize < INITIAL_BATCH_SIZE) {
+      batchSize = Math.min(INITIAL_BATCH_SIZE, batchSize * 2);
+    }
+    onProgress?.(Math.min(start + batch.length, texts.length), texts.length);
   }
+
   return embeddings;
 }
 

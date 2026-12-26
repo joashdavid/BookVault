@@ -4,11 +4,11 @@
  * Delays are env-tunable so unit tests can shrink them to milliseconds.
  */
 export interface RetryOptions {
-  /** Total attempts including the first (default 5 → 1 try + 4 retries). */
+  /** Total attempts including the first (default 4 → 1 try + 3 retries). */
   maxAttempts?: number;
-  /** Base backoff in ms (default 2000, or AI_RETRY_BASE_DELAY_MS). */
+  /** Base backoff in ms (default 500, or AI_RETRY_BASE_DELAY_MS). */
   baseDelayMs?: number;
-  /** Backoff ceiling in ms (default 60000, or AI_RETRY_MAX_DELAY_MS). */
+  /** Backoff ceiling in ms (default 8000, or AI_RETRY_MAX_DELAY_MS). */
   maxDelayMs?: number;
   /** Short label for server-side retry logs (never includes payloads). */
   label?: string;
@@ -35,9 +35,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
-  const maxAttempts = options.maxAttempts ?? (Number(process.env.AI_RETRY_MAX_ATTEMPTS) || 5);
-  const baseDelayMs = options.baseDelayMs ?? (Number(process.env.AI_RETRY_BASE_DELAY_MS) || 2000);
-  const maxDelayMs = options.maxDelayMs ?? (Number(process.env.AI_RETRY_MAX_DELAY_MS) || 60000);
+  const maxAttempts = options.maxAttempts ?? (Number(process.env.AI_RETRY_MAX_ATTEMPTS) || 4);
+  const baseDelayMs = options.baseDelayMs ?? (Number(process.env.AI_RETRY_BASE_DELAY_MS) || 500);
+  const maxDelayMs = options.maxDelayMs ?? (Number(process.env.AI_RETRY_MAX_DELAY_MS) || 8000);
 
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {

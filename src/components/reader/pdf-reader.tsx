@@ -195,15 +195,22 @@ export function PdfReader({
   // ── Continuous mode: measure the viewport ──────────────────────────────────
   useEffect(() => {
     const element = viewerRef.current;
-    if (!element || mode !== 'continuous') return;
+    if (!element) return;
     const update = () => setContainerWidth(element.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [mode]);
+  }, []);
 
-  const pageWidth = Math.max(200, Math.round(containerWidth * 0.9 * scale));
+  // On narrow screens, keep continuous pages fitted to the available reading
+  // width. Desktop retains the normal zoom behavior. The viewer itself has
+  // 16px padding on each side, so reserve 32px for that padding.
+  const isMobileViewport = containerWidth > 0 && containerWidth < 640;
+  const availablePageWidth = Math.max(200, containerWidth - 32);
+  const pageWidth = isMobileViewport
+    ? Math.min(availablePageWidth, Math.round(availablePageWidth * 0.96 * scale))
+    : Math.max(200, Math.round(containerWidth * 0.9 * scale));
   const heightOf = useCallback(
     (page: number) => Math.round(pageWidth * (ratios[page] ?? DEFAULT_RATIO)),
     [pageWidth, ratios]
@@ -382,13 +389,14 @@ export function PdfReader({
           alt={`Page ${page}`}
           width={snapshot.width}
           draggable={false}
-          className="mx-auto block rounded shadow-md"
+          className="mx-auto block h-auto max-w-full rounded shadow-md"
         />
       );
     }
     return (
       <Page
         pageNumber={page}
+        className="mx-auto max-w-full"
         width={pageWidth}
         renderTextLayer
         renderAnnotationLayer
@@ -413,20 +421,20 @@ export function PdfReader({
       onClick={() => onModeChange(value)}
       aria-pressed={mode === value}
       className={cn(
-        'flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors',
+        'flex items-center gap-1 rounded-md px-2 py-1 text-[11px] transition-colors sm:text-xs',
         mode === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'
       )}
       data-testid={testid}
     >
       {icon}
-      {label}
+      <span className="hidden sm:inline">{label}</span>
     </button>
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="pdf-reader">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="pdf-reader">
       {/* toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b bg-card px-2 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-card px-1.5 py-1.5 sm:gap-1.5 sm:px-2">
         {modeButton('single', 'Single page', <Square className="h-3.5 w-3.5" />, 'reader-mode-single')}
         {modeButton('continuous', 'Continuous scroll', <GalleryVertical className="h-3.5 w-3.5" />, 'reader-mode-continuous')}
 
@@ -493,7 +501,7 @@ export function PdfReader({
             onClick={() => setTocOpen((open) => !open)}
             data-testid="pdf-toc-button"
           >
-            <List /> Contents
+            <List /> <span className="hidden sm:inline">Contents</span>
           </Button>
         ) : null}
 
@@ -503,7 +511,7 @@ export function PdfReader({
           onClick={() => setSearchOpen((open) => !open)}
           data-testid="pdf-search-toggle"
         >
-          <Search /> Search in document
+          <Search /> <span className="hidden sm:inline">Search in document</span>
         </Button>
       </div>
 
@@ -588,7 +596,7 @@ export function PdfReader({
       {/* document */}
       <div
         ref={viewerRef}
-        className="flex-1 overflow-auto bg-neutral-200 p-4 thin-scroll dark:bg-neutral-950"
+        className="min-h-0 min-w-0 flex-1 overflow-auto bg-neutral-200 p-2 thin-scroll dark:bg-neutral-950 sm:p-4"
         data-testid="pdf-viewer"
       >
         {loadError ? (
@@ -614,13 +622,15 @@ export function PdfReader({
                     alt={`Page ${pageNumber}`}
                     width={cachedSnapshot.width}
                     draggable={false}
-                    className="block rounded shadow-md"
+                    className="block h-auto max-w-full rounded shadow-md"
                   />
                 ) : (
                   <Page
                     key={cacheKey(pageNumber)}
+                    className="mx-auto max-w-full"
                     pageNumber={pageNumber}
-                    scale={scale}
+                    width={isMobileViewport ? availablePageWidth : undefined}
+                    scale={isMobileViewport ? undefined : scale}
                     renderTextLayer
                     renderAnnotationLayer
                     onRenderSuccess={() => {
@@ -636,7 +646,7 @@ export function PdfReader({
                 )}
               </div>
             ) : (
-              <div className="mx-auto flex flex-col items-center" style={{ width: pageWidth }}>
+              <div className="mx-auto flex max-w-full flex-col items-center" style={{ width: pageWidth }}>
                 {Array.from({ length: Math.max(numPages, 1) }, (_, index) => index + 1).map((page) => {
                   const visible = page >= renderWindow.lo && page <= renderWindow.hi;
                   return (
