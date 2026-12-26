@@ -1,0 +1,162 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 25% 98%;
+    --foreground: 20 14% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 20 14% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 20 14% 10%;
+
+    --primary: 243 75% 59%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 40 18% 93%;
+    --secondary-foreground: 20 14% 15%;
+
+    --muted: 40 16% 93%;
+    --muted-foreground: 25 5% 45%;
+
+    --accent: 243 40% 94%;
+    --accent-foreground: 243 60% 35%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 40 12% 88%;
+    --input: 40 12% 85%;
+    --ring: 243 75% 59%;
+
+    --radius: 0.75rem;
+
+    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+      'Helvetica Neue', Arial, sans-serif;
+    --font-serif: Charter, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+
+    /* reader surfaces */
+    --reader-bg: 40 30% 99%;
+    --reader-fg: 20 14% 12%;
+    --reader-muted: 25 5% 45%;
+  }
+
+  .dark {
+    --background: 240 8% 5%;
+    --foreground: 0 0% 96%;
+
+    --card: 240 6% 8%;
+    --card-foreground: 0 0% 96%;
+
+    --popover: 240 6% 9%;
+    --popover-foreground: 0 0% 96%;
+
+    --primary: 243 85% 68%;
+    --primary-foreground: 240 10% 8%;
+
+    --secondary: 240 5% 13%;
+    --secondary-foreground: 0 0% 92%;
+
+    --muted: 240 5% 13%;
+    --muted-foreground: 240 5% 62%;
+
+    --accent: 243 30% 18%;
+    --accent-foreground: 243 80% 85%;
+
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 240 5% 16%;
+    --input: 240 5% 18%;
+    --ring: 243 85% 68%;
+
+    --reader-bg: 240 8% 7%;
+    --reader-fg: 0 0% 90%;
+    --reader-muted: 240 5% 55%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.22);
+  }
+}
+
+/* ── Reader themes (EPUB) ─────────────────────────────────────────────── */
+.reader-theme-light {
+  --reader-bg: 0 0% 100%;
+  --reader-fg: 20 14% 12%;
+  --reader-muted: 25 5% 45%;
+}
+.reader-theme-sepia {
+  --reader-bg: 38 44% 91%;
+  --reader-fg: 28 30% 20%;
+  --reader-muted: 28 15% 40%;
+}
+.reader-theme-dark {
+  --reader-bg: 240 8% 8%;
+  --reader-fg: 0 0% 88%;
+  --reader-muted: 240 5% 55%;
+}
+
+.reader-surface {
+  background: hsl(var(--reader-bg));
+  color: hsl(var(--reader-fg));
+}
+
+/* AI answers arrive as plain text — preserve the model's paragraphing. */
+.ai-prose {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+
+/* Highlight marks inside the EPUB rendition. */
+.epub-highlight {
+  cursor: pointer;
+  border-radius: 2px;
+}
+.epub-highlight-yellow {
+  background-color: rgba(250, 204, 21, 0.35);
+}
+.epub-highlight-green {
+  background-color: rgba(74, 222, 128, 0.35);
+}
+.epub-highlight-blue {
+  background-color: rgba(96, 165, 250, 0.35);
+}
+.epub-highlight-pink {
+  background-color: rgba(244, 114, 182, 0.35);
+}
+
+/* Subtle scrollbars for panels */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.25);
+  border-radius: 999px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
