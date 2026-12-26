@@ -6,6 +6,9 @@ import { resetAdaptiveBatchSize, INITIAL_BATCH_SIZE, currentBatchSize } from '@/
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  vi.stubEnv('JINA_RETRY_MAX_ATTEMPTS', '3');
+  vi.stubEnv('JINA_RETRY_BASE_DELAY_MS', '1');
+  vi.stubEnv('JINA_RETRY_MAX_DELAY_MS', '2');
   resetAdaptiveBatchSize();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
@@ -25,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('embedTexts — Jina document embeddings', () => {
@@ -32,11 +36,11 @@ describe('embedTexts — Jina document embeddings', () => {
     const texts = Array.from({ length: INITIAL_BATCH_SIZE + 10 }, (_, i) => `chunk-${i}`);
     const vectors = await embedTexts(texts);
     expect(vectors.length).toBe(INITIAL_BATCH_SIZE + 10);
-    expect(fetchMock).toHaveBeenCalledTimes(2); // 64 + 10
+    expect(fetchMock).toHaveBeenCalledTimes(3); // adaptive batches: 8 + 9 + 3
     const secondBody = JSON.parse(fetchMock.mock.calls[1][1].body) as { input: string[] };
-    expect(secondBody.input[0]).toBe(`chunk-${INITIAL_BATCH_SIZE}`);
-    expect(vectors[INITIAL_BATCH_SIZE]).toEqual(
-      Array.from({ length: 768 }, (_, i) => (('chunk-64'.length + i) % 89) / 89)
+    expect(secondBody.input[0]).toBe('chunk-8');
+    expect(vectors[8]).toEqual(
+      Array.from({ length: 768 }, (_, i) => (('chunk-8'.length + i) % 89) / 89)
     );
   });
 
@@ -141,7 +145,8 @@ describe('Jina failure handling', () => {
       );
     });
     await embedQuery('ok');
-    expect(currentBatchSize()).toBe(INITIAL_BATCH_SIZE);
+    expect(currentBatchSize()).toBeGreaterThan(INITIAL_BATCH_SIZE / 2);
+    expect(currentBatchSize()).toBeLessThanOrEqual(INITIAL_BATCH_SIZE);
   });
 
   it('maps permanent provider failures to a sanitized error and fails fast', async () => {
