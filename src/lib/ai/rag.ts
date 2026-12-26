@@ -18,6 +18,8 @@ export async function retrieveRelevantChunks(
   matchCount = 8,
   client?: RpcClient
 ): Promise<RetrievedChunk[]> {
+  // Retrieval diagnostics (server logs only — never chunk content).
+  const startedAt = Date.now();
   const embedding = await embedQuery(question);
   const supabase = client ?? createClient();
 
@@ -32,6 +34,11 @@ export async function retrieveRelevantChunks(
   }
 
   const rows = data ?? [];
+  console.info(
+    `[rag] scope=${bookId ?? 'library'} model=${JINA_EMBEDDING_MODEL} match_count=${matchCount} ` +
+      `retrieved=${rows.length} top_similarity=${rows.length > 0 ? Number(rows[0].similarity).toFixed(3) : 'n/a'} ` +
+      `duration_ms=${Date.now() - startedAt}`
+  );
   if (rows.length === 0) return [];
 
   const bookIds = [...new Set(rows.map((row) => row.book_id))];

@@ -167,7 +167,9 @@ export function AiAssistantView({ aiConfigured, chatModel, books, initialBookId 
         messages: { role: 'user' | 'assistant'; content: string; citations: unknown; created_at: string }[];
       };
       setActiveId(conversation.id);
-      if (conversation.book_id) setScope(conversation.book_id);
+      // Opening a GLOBAL conversation must clear a previously selected book
+      // scope (and vice versa) — scope always follows the conversation.
+      setScope(conversation.book_id ?? 'library');
       setMessages(
         (conversation.messages ?? []).map((message) => ({
           role: message.role,
@@ -386,7 +388,8 @@ export function AiAssistantView({ aiConfigured, chatModel, books, initialBookId 
         const response = await fetch('/api/ai/action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, bookId }),
+          // Persisted: null creates a book-scoped conversation, activeId appends.
+          body: JSON.stringify({ action, bookId, conversationId: activeId }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload?.error?.message ?? 'The AI could not answer right now.');
@@ -396,6 +399,9 @@ export function AiAssistantView({ aiConfigured, chatModel, books, initialBookId 
           createdAt: new Date().toISOString(),
           pending: false,
         });
+        if (payload.data.conversationId && payload.data.conversationId !== activeId) {
+          setActiveId(payload.data.conversationId);
+        }
         void refreshConversations(debouncedSearch);
       } catch (error) {
         markAssistantError(error instanceof Error ? error.message : 'Something went wrong.');

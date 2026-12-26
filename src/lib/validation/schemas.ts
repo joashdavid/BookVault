@@ -111,19 +111,22 @@ export const conversationCreateSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
 });
 
-export const conversationUpdateSchema = z
-  .object({
-    title: z.string().trim().min(1).max(120),
-  })
-  .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
-
 export const aiActionSchema = z.object({
   action: z.enum(['book_summary', 'chapter_summary', 'quiz', 'study_notes', 'key_lessons', 'explain']),
   bookId: z.string().uuid(),
   chapterIndex: z.number().int().min(0).optional(),
   chapterTitle: z.string().max(300).optional(),
   selection: z.string().max(6000).optional(),
+  // When present, the action (prompt + answer + citations) is persisted to
+  // this conversation; undefined keeps it ephemeral (reader quick-ask panel).
+  conversationId: z.string().uuid().nullable().optional(),
 });
+
+export const conversationUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
 
 export const aiIngestSchema = z.object({
   bookId: z.string().uuid(),

@@ -17,6 +17,8 @@ import {
   assertExtractedText,
   assertEmbeddingsReady,
   sanitizedJobError,
+  toIngestStageError,
+  type IngestStage,
 } from '@/lib/ai/ingest-validation';
 import { chunkPdfPages, chunkEpubChapters, type BookChunk } from '@/lib/ai/chunking';
 import { retrieveRelevantChunks } from '@/lib/ai/rag';
@@ -185,7 +187,10 @@ export async function ingestBook(userId: string, bookId: string): Promise<{ jobI
   }
   const jobId = job.id;
 
-  let stage = 'download';
+  let stage: IngestStage = 'download';
+  const startedAt = Date.now();
+  // Pipeline metrics for structured logs (never book content).
+  const metrics = { chunks: 0, vectors: 0, inserted: 0, bytes: 0 };
 
   try {
     // 1) Download the private file (user session honours storage RLS).
@@ -198,6 +203,7 @@ export async function ingestBook(userId: string, bookId: string): Promise<{ jobI
       throw new ApiError(404, 'The book file could not be read from storage. Re-upload the file and try again.', 'file_not_found');
     }
     const buffer = Buffer.from(await blob.arrayBuffer());
+    metrics.bytes = buffer.length;
     console.info(`[ingest] book=${bookId} stage=download bytes=${buffer.length}`);
     validateFileContent(buffer, file.format);
 
@@ -223,6 +229,7 @@ export async function ingestBook(userId: string, bookId: string): Promise<{ jobI
     stage = 'chunk';
     await setJobProgress(jobId, 'processing', PHASE_PROGRESS.chunking);
     assertExtractedText(chunks, file.format);
+    metrics.chunks = chunks.length;
     console.info(`[ingest] book=${bookId} stage=chunk chunks=${chunks.length} words=${wordCount}`);
 
     // 4) Embed — adaptive batching, Retry-After-aware retries and per-vector
@@ -234,6 +241,7 @@ export async function ingestBook(userId: string, bookId: string): Promise<{ jobI
       void setJobProgress(jobId, 'processing', progress).catch(() => undefined);
     });
     assertEmbeddingsReady(chunks, embeddings, getEmbeddingDimensions());
+    metrics.vectors = embeddings.length;
     console.info(`[ingest] book=${bookId} stage=embed vectors=${embeddings.length} model=${JINA_EMBEDDING_MODEL}`);
 
     // 5) Replace old chunks and store new ones — re-indexing the same book
@@ -271,6 +279,7 @@ export async function ingestBook(userId: string, bookId: string): Promise<{ jobI
 
     // 6) Verify the index before declaring success — the job is only
     //    completed when every chunk is actually stored with an embedding.
+    stage = 'verify';
     const { count: storedCount, error: verifyError } = await admin
       .from('book_chunks')
       .select('id', { count: 'exact', head: true })
@@ -284,18 +293,29 @@ export async function ingestBook(userId: string, bookId: string): Promise<{ jobI
         'verification_failed'
       );
     }
+    metrics.inserted = storedCount ?? chunks.length;
     console.info(`[ingest] book=${bookId} stage=verify stored=${storedCount}`);
+    console.info(
+      `[ingest] book=${bookId} completed in ${Date.now() - startedAt}ms — ` +
+        `chunks=${metrics.chunks} vectors=${metrics.vectors} inserted=${metrics.inserted} bytes=${metrics.bytes} model=${JINA_EMBEDDING_MODEL}`
+    );
 
     await admin.from('book_files').update({ word_count: wordCount }).eq('id', file.id);
     await setJobProgress(jobId, 'completed', PHASE_PROGRESS.completed, { chunksCreated: chunks.length });
 
     return { jobId, chunksCreated: chunks.length };
   } catch (err) {
-    // Full detail goes to server logs only; the job row gets a sanitized
-    // message with the exact failing stage.
-    console.error(`[ingest] book=${bookId} stage=${stage} failed:`, err);
-    await setJobProgress(jobId, 'failed', 0, { error: sanitizedJobError(err, stage).slice(0, 500) });
-    throw err;
+    // Convert ANY failure into a typed, stage-aware ApiError so the client
+    // never sees the generic catch-all ("Something went wrong") — full detail
+    // goes to server logs only; the job row gets the sanitized message.
+    const stageError = toIngestStageError(err, stage, file.format);
+    console.error(
+      `[ingest] book=${bookId} stage=${stage} failed after=${Date.now() - startedAt}ms ` +
+        `chunks=${metrics.chunks} vectors=${metrics.vectors} inserted=${metrics.inserted}:`,
+      err
+    );
+    await setJobProgress(jobId, 'failed', 0, { error: sanitizedJobError(stageError, stage).slice(0, 500) });
+    throw stageError;
   }
 }
 
@@ -610,11 +630,61 @@ const ACTION_PROMPTS: Record<AiAction, (title: string, extra: string) => string>
     `Explain the following passage from “${title}” in plain language: unpack difficult terms, give the context, and (if relevant) how it connects to the book's larger ideas. Cite supporting passages like [1].\n\nPassage: ${extra}`,
 };
 
+/** User-facing labels for persisted quick actions. */
+const ACTION_LABELS: Record<AiAction, string> = {
+  book_summary: 'Summarize this book',
+  chapter_summary: 'Summarize this chapter',
+  quiz: 'Quiz me on this book',
+  study_notes: 'Create study notes',
+  key_lessons: 'Key lessons',
+  explain: 'Explain this passage',
+};
+
+/**
+ * Runs a structured quick action and — when a conversationId is supplied —
+ * persists the prompt, answer and citations to that conversation (creating a
+ * book-scoped conversation when null). Undefined conversationId keeps the
+ * action ephemeral (the reader's quick-ask panel).
+ */
 export async function runAiAction(
+  userId: string,
+  action: AiAction,
+  bookId: string,
+  options: {
+    chapterIndex?: number;
+    chapterTitle?: string;
+    selection?: string;
+    conversationId?: string | null;
+  } = {}
+): Promise<AiAnswer & { conversationId?: string; conversationTitle?: string }> {
+  const { conversationId, ...actionOptions } = options;
+  const result = await computeAiAction(action, bookId, actionOptions);
+  if (conversationId === undefined) return result;
+
+  // Persist the exchange (retry of a failed action must not duplicate the
+  // prompt — same rule as chat).
+  const conversation: ConversationWithMessages = conversationId
+    ? await getConversationWithMessages(userId, conversationId)
+    : { ...(await createConversation(userId, bookId)), messages: [] };
+  const lastMessage = conversation.messages[conversation.messages.length - 1];
+  const label = `${ACTION_LABELS[action]} — “${result.bookTitle}”`;
+  if (!lastMessage || lastMessage.role !== 'user' || lastMessage.content !== label) {
+    await appendMessage(userId, conversation.id, 'user', label);
+  }
+  await appendMessage(userId, conversation.id, 'assistant', result.answer, result.citations);
+  let title = conversation.title;
+  if (conversation.messages.length === 0 && label.trim()) {
+    await renameConversation(userId, conversation.id, label.trim().slice(0, 60));
+    title = label.trim().slice(0, 60);
+  }
+  return { ...result, conversationId: conversation.id, conversationTitle: title };
+}
+
+async function computeAiAction(
   action: AiAction,
   bookId: string,
   options: { chapterIndex?: number; chapterTitle?: string; selection?: string } = {}
-): Promise<AiAnswer> {
+): Promise<AiAnswer & { bookTitle: string }> {
   const book = await requireOwnedBook(bookId);
 
   if (action === 'explain') {
@@ -627,7 +697,7 @@ export async function runAiAction(
       chunks.map((chunk) => ({ label: citationLabel(chunk), content: chunk.content }))
     );
     const answer = await chatCompletion(messages, 2048);
-    return { answer, citations: toCitations(chunks) };
+    return { answer, citations: toCitations(chunks), bookTitle: book.title };
   }
 
   if (action === 'chapter_summary') {
@@ -640,6 +710,7 @@ export async function runAiAction(
       return {
         answer: 'I could not find that chapter in the indexed text. Check the chapter name, or re-index the book.',
         citations: [],
+        bookTitle: book.title,
       };
     }
     const context = chunks.map((chunk) => ({
@@ -662,6 +733,7 @@ export async function runAiAction(
         snippet: chunk.content.slice(0, 220),
         similarity: 1,
       })),
+      bookTitle: book.title,
     };
   }
 
@@ -671,6 +743,7 @@ export async function runAiAction(
     return {
       answer: `“${book.title}” has not been indexed for AI yet. Open the book page and run “Index for AI”, then try again.`,
       citations: [],
+      bookTitle: book.title,
     };
   }
 
@@ -691,5 +764,6 @@ export async function runAiAction(
       snippet: chunk.content.slice(0, 220),
       similarity: 1,
     })),
+    bookTitle: book.title,
   };
 }

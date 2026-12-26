@@ -66,3 +66,97 @@ export function sanitizedJobError(err: unknown, stage: string): string {
   if (err instanceof ApiError) return err.message;
   return `Indexing failed during the ${stage} stage. Check the server logs and try again.`;
 }
+
+/** Ingestion pipeline stages, in execution order. */
+export type IngestStage = 'download' | 'extract' | 'chunk' | 'embed' | 'save' | 'verify';
+
+/**
+ * Converts ANY pipeline exception into a typed ApiError that names the failing
+ * stage, so the HTTP response is always actionable instead of the generic
+ * "Something went wrong" catch-all. This was the production symptom: raw
+ * pdfjs/EPUB parser exceptions (InvalidPDFException, network errors) escaped
+ * as untyped errors and surfaced as HTTP 500 internal_error.
+ *
+ * Contract:
+ *  - ApiError            → passes through untouched (already typed per stage)
+ *  - JinaApiError 429    → 429 rate limit (retry later)
+ *  - JinaApiError 0      → 504 network/timeout (retryable)
+ *  - JinaApiError other  → 502 provider failure
+ *  - raw error in stage  → 502/500 with a stage-specific message
+ * Never includes API keys, stack traces or book content in the message.
+ */
+export function toIngestStageError(
+  err: unknown,
+  stage: IngestStage,
+  format: 'pdf' | 'epub'
+): ApiError {
+  if (err instanceof ApiError) return err;
+
+  // Provider-shaped errors (from ./jina via ./retry): map by status.
+  const status = (err as { status?: number; name?: string } | null)?.status;
+  const isJina = (err as { name?: string } | null)?.name === 'JinaApiError';
+  if (isJina || (typeof status === 'number' && (status === 0 || status === 429 || status >= 500))) {
+    if (status === 429) {
+      return new ApiError(
+        429,
+        'Jina API rate limit reached. The pipeline already retried with backoff — please try again in a moment.',
+        'embeddings_rate_limited'
+      );
+    }
+    if (status === 0) {
+      return new ApiError(
+        504,
+        'Embedding generation failed: the request to the embedding provider timed out or the network connection failed. Please try again.',
+        'embeddings_timeout'
+      );
+    }
+    return new ApiError(
+      502,
+      'Embedding generation failed: the embedding provider returned an error. Verify the configuration with "npm run ai:probe".',
+      'embeddings_provider_error'
+    );
+  }
+
+  switch (stage) {
+    case 'download':
+      return new ApiError(
+        500,
+        'Unable to download the book file from storage. Re-upload the file if this persists.',
+        'download_failed'
+      );
+    case 'extract':
+      return new ApiError(
+        502,
+        format === 'pdf'
+          ? 'PDF text extraction failed — the file may be corrupted, password-protected or malformed. Try re-uploading it.'
+          : 'EPUB text extraction failed — the file may be corrupted or malformed. Try re-uploading it.',
+        'extraction_failed'
+      );
+    case 'chunk':
+      return new ApiError(
+        500,
+        'Chunk generation failed while preparing the text for embeddings. Please try again.',
+        'chunking_failed'
+      );
+    case 'embed':
+      return new ApiError(
+        502,
+        'Embedding generation failed unexpectedly. Check the server logs, or run "npm run ai:probe".',
+        'embeddings_provider_error'
+      );
+    case 'save':
+      return new ApiError(
+        500,
+        'Database insertion failed while storing the embeddings. Please try again.',
+        'insert_failed'
+      );
+    case 'verify':
+      return new ApiError(
+        500,
+        'Index verification failed — the book was not fully indexed. Please try again.',
+        'verification_failed'
+      );
+    default:
+      return new ApiError(500, 'Indexing failed unexpectedly. Please try again.', 'internal_error');
+  }
+}
