@@ -4,20 +4,20 @@ const nextConfig = {
   // react-pdf / epubjs ship ESM+CJS mixes that need transpiling inside Next.
   transpilePackages: ['react-pdf', 'epubjs'],
 
-  // pdfjs-dist is only used server-side (text extraction).
   experimental: {
+    // Keep pdfjs-dist external on the server.
     serverComponentsExternalPackages: ['pdfjs-dist'],
-  },
 
-  // Ensure the PDF.js worker is included in Vercel serverless functions.
-  outputFileTracingIncludes: {
-    '/api/*': [
-      './node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
-    ],
+    // Include the PDF.js worker in the Vercel API function.
+    outputFileTracingIncludes: {
+      '/api/*': [
+        './node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
+      ],
+    },
   },
 
   webpack: (config) => {
-    // react-pdf pulls `canvas` for Node rendering; the browser never needs it.
+    // react-pdf pulls canvas for Node rendering; the browser never needs it.
     config.resolve.alias.canvas = false;
     return config;
   },
