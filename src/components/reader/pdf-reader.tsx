@@ -114,6 +114,7 @@ export function PdfReader({
   const viewerRef = useRef<HTMLDivElement>(null);
   const canvasCacheRef = useRef<Map<string, Snapshot>>(new Map());
   const scrollRafRef = useRef<number | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const onDocumentLoadSuccess = async (pdf: PdfDocProxy) => {
     docRef.current = pdf;
@@ -288,10 +289,18 @@ export function PdfReader({
 
     onScroll();
     element.addEventListener('scroll', onScroll, { passive: true });
+    // return () => {
+    //   element.removeEventListener('scroll', onScroll);
+    //   if (scrollRafRef.current != null) cancelAnimationFrame(scrollRafRef.current);
+    // };
     return () => {
-      element.removeEventListener('scroll', onScroll);
-      if (scrollRafRef.current != null) cancelAnimationFrame(scrollRafRef.current);
-    };
+  element.removeEventListener('scroll', onScroll);
+
+  if (scrollRafRef.current != null) {
+    cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = null; // Critical: allow the next listener to schedule updates
+  }
+};
   }, [mode, offsets, numPages]);
 
   // ── Zoom — in continuous mode only the in-window pages re-render, which is
@@ -378,6 +387,49 @@ export function PdfReader({
     },
     [matches, matchIndex, goToPage]
   );
+
+  // ── Single-page touch swipe navigation ─────────────────────────────────────
+  const handleSinglePageTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (mode !== 'single' || event.touches.length !== 1) {
+      swipeStartRef.current = null;
+      return;
+    }
+
+    const target = event.target as HTMLElement;
+    if (target.closest('button, input, textarea, select, a')) {
+      swipeStartRef.current = null;
+      return;
+    }
+
+    const touch = event.touches[0];
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleSinglePageTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+
+    if (mode !== 'single' || !start || event.changedTouches.length !== 1) return;
+
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+
+    // Require a deliberate horizontal gesture; ignore taps and vertical scrolls.
+    const minSwipeDistance = 55;
+    if (
+      Math.abs(deltaX) < minSwipeDistance ||
+      Math.abs(deltaX) < Math.abs(deltaY) * 1.25
+    ) {
+      return;
+    }
+
+    if (deltaX < 0) {
+      goToPage(pageNumber + 1);
+    } else {
+      goToPage(pageNumber - 1);
+    }
+  };
 
   const renderPageSlot = (page: number, allowSnapshot: boolean) => {
     const key = cacheKey(page);
@@ -615,7 +667,16 @@ export function PdfReader({
             className={mode === 'continuous' ? '' : 'mx-auto w-fit'}
           >
             {mode === 'single' ? (
-              <div className="mx-auto w-fit">
+              <div
+                className="mx-auto w-fit"
+                onTouchStart={handleSinglePageTouchStart}
+                onTouchEnd={handleSinglePageTouchEnd}
+                onTouchCancel={() => {
+                  swipeStartRef.current = null;
+                }}
+                style={{ touchAction: 'pan-y' }}
+                data-testid="pdf-single-page-swipe"
+              >
                 {cachedSnapshot ? (
                   <img
                     src={cachedSnapshot.url}
