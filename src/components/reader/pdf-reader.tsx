@@ -39,13 +39,15 @@ interface PdfOutline {
 
 interface PdfDocProxy {
   numPages: number;
-  getPage(pageNumber: number): Promise<{
-    getViewport(options: { scale: number }): { width: number; height: number };
-    getTextContent(): Promise<{ items: unknown[] }>;
-  }>;
+  getPage(pageNumber: number): Promise<PdfPageProxy>;
   getOutline(): Promise<PdfOutline[] | null>;
   getDestination(dest: string): Promise<unknown[] | null>;
   getPageIndex(ref: unknown): Promise<number>;
+}
+
+interface PdfPageProxy {
+  getViewport(options: { scale: number }): { width: number; height: number };
+  getTextContent(): Promise<{ items: unknown[] }>;
 }
 
 interface PdfReaderProps {
@@ -146,21 +148,8 @@ export function PdfReader({
       }
     })();
 
-    // Pre-fetch page aspect ratios so continuous-mode placeholders are sized
-    // correctly (cheap: page dictionaries only, no rendering).
-    void (async () => {
-      for (let page = 1; page <= pdf.numPages; page += 1) {
-        try {
-          const pdfPage = await pdf.getPage(page);
-          const viewport = pdfPage.getViewport({ scale: 1 });
-          setRatios((current) =>
-            current[page] ? current : { ...current, [page]: viewport.height / viewport.width }
-          );
-        } catch {
-          break;
-        }
-      }
-    })();
+    // Page dimensions are measured lazily when react-pdf loads a page.
+    // Avoid walking the entire document before the user has viewed those pages.
   };
 
   // ── Position persistence (debounced upstream in ReaderShell) ───────────────
@@ -232,6 +221,22 @@ export function PdfReader({
     [offsets]
   );
 
+  // Measure only pages that react-pdf actually loads (visible/near-visible).
+  // Unloaded pages retain the fallback ratio until the user scrolls near them.
+  const updatePageRatio = useCallback((page: number, pdfPage: PdfPageProxy) => {
+    const viewport = pdfPage.getViewport({ scale: 1 });
+    if (!viewport.width || !viewport.height) return;
+    const ratio = viewport.height / viewport.width;
+    if (!Number.isFinite(ratio) || ratio <= 0) return;
+
+    setRatios((current) => {
+      if (current[page] != null && Math.abs(current[page] - ratio) < 0.001) {
+        return current;
+      }
+      return { ...current, [page]: ratio };
+    });
+  }, []);
+
   // When entering continuous mode, jump to the preserved page.
   useEffect(() => {
     if (mode === 'continuous' && viewerRef.current && numPages > 0) {
@@ -256,9 +261,12 @@ export function PdfReader({
         scrollRafRef.current = null;
         const scrollTop = element.scrollTop;
         const viewportBottom = scrollTop + element.clientHeight;
-        const buffer = element.clientHeight * 1.5;
-        const windowTop = scrollTop - buffer;
-        const windowBottom = viewportBottom + buffer;
+
+// Keep fewer live canvases around the viewport on mobile devices.
+const buffer = element.clientHeight * (isMobileViewport ? 0.75 : 1.0);
+
+const windowTop = scrollTop - buffer;
+const windowBottom = viewportBottom + buffer;
 
         // Binary search for the page at the middle of the viewport.
         const middle = scrollTop + element.clientHeight / 2;
@@ -301,7 +309,7 @@ export function PdfReader({
     scrollRafRef.current = null; // Critical: allow the next listener to schedule updates
   }
 };
-  }, [mode, offsets, numPages]);
+  }, [mode, offsets, numPages, isMobileViewport]);
 
   // ── Zoom — in continuous mode only the in-window pages re-render, which is
   // cheap; no debounce needed to stay responsive.
@@ -450,6 +458,7 @@ export function PdfReader({
         pageNumber={page}
         className="mx-auto max-w-full"
         width={pageWidth}
+        onLoadSuccess={(pdfPage) => updatePageRatio(page, pdfPage as PdfPageProxy)}
         renderTextLayer
         renderAnnotationLayer
         onRenderSuccess={() => {
@@ -692,6 +701,7 @@ export function PdfReader({
                     pageNumber={pageNumber}
                     width={isMobileViewport ? availablePageWidth : undefined}
                     scale={isMobileViewport ? undefined : scale}
+                    onLoadSuccess={(pdfPage) => updatePageRatio(pageNumber, pdfPage as PdfPageProxy)}
                     renderTextLayer
                     renderAnnotationLayer
                     onRenderSuccess={() => {
@@ -721,7 +731,7 @@ export function PdfReader({
                       className="w-full"
                     >
                       {visible ? (
-                        renderPageSlot(page, page === pageNumber)
+                        renderPageSlot(page, false)
                       ) : (
                         <div
                           style={{ height: heightOf(page) }}
