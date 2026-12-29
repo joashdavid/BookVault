@@ -117,13 +117,19 @@ export function PdfReader({
   const canvasCacheRef = useRef<Map<string, Snapshot>>(new Map());
   const scrollRafRef = useRef<number | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const currentPageRef = useRef(Math.max(1, initialPage || 1));
+  const modeTransitionRef = useRef(false);
+
+  // Keep the latest page available to mode-transition callbacks.
+  useEffect(() => {
+    currentPageRef.current = pageNumber;
+  }, [pageNumber]);
 
   const onDocumentLoadSuccess = async (pdf: PdfDocProxy) => {
     docRef.current = pdf;
     setNumPages(pdf.numPages);
     setPageNumber((current) => Math.min(current, pdf.numPages || current));
     setLoadStage('rendering');
-
     // Table of contents from the PDF outline (best effort).
     void (async () => {
       try {
@@ -163,6 +169,7 @@ export function PdfReader({
   const goToPage = useCallback(
     (page: number, smooth = true) => {
       const clamped = Math.min(Math.max(1, Math.round(page)), numPages || page);
+      currentPageRef.current = clamped;
       setPageNumber(clamped);
       if (mode === 'continuous' && viewerRef.current) {
         const top = continuousTop(clamped) - 8;
@@ -237,15 +244,38 @@ export function PdfReader({
     });
   }, []);
 
-  // When entering continuous mode, jump to the preserved page.
+  // When entering continuous mode, restore the page that was visible
+  // before the layout changed. Capture pageNumber from this render: the
+  // scroll listener must not be allowed to replace it with an intermediate
+  // page calculated from the old scroll position.
   useEffect(() => {
-    if (mode === 'continuous' && viewerRef.current && numPages > 0) {
-      const timer = setTimeout(
-        () => goToPage(pageNumber, false),
-        80 // wait one paint so placeholders have real heights
-      );
-      return () => clearTimeout(timer);
+    if (mode !== 'continuous' || !viewerRef.current || numPages <= 0) {
+      return;
     }
+
+    const pageToRestore = Math.min(Math.max(1, pageNumber), numPages);
+    modeTransitionRef.current = true;
+
+    const timer = window.setTimeout(() => {
+      currentPageRef.current = pageToRestore;
+      setPageNumber(pageToRestore);
+      goToPage(pageToRestore, false);
+
+      // Keep the guard active through the next paint so the scroll event
+      // caused by scrollTo cannot publish an intermediate page number.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          modeTransitionRef.current = false;
+        });
+      });
+    }, 100);
+
+    return () => {
+      window.clearTimeout(timer);
+      modeTransitionRef.current = false;
+    };
+
+    // Intentionally capture pageNumber only when the mode changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, numPages]);
 
@@ -259,6 +289,13 @@ export function PdfReader({
       if (scrollRafRef.current != null) return;
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null;
+
+        // Ignore intermediate scroll positions while restoring the page
+        // after switching from single-page to continuous mode.
+        if (modeTransitionRef.current) {
+          return;
+        }
+
         const scrollTop = element.scrollTop;
         const viewportBottom = scrollTop + element.clientHeight;
 
@@ -283,6 +320,7 @@ const windowBottom = viewportBottom + buffer;
             hi = mid - 1;
           }
         }
+        currentPageRef.current = current;
         setPageNumber(current);
 
         // Pages that intersect the render window (current ± a bit).
