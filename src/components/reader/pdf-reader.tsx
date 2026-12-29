@@ -263,7 +263,8 @@ export function PdfReader({
         const viewportBottom = scrollTop + element.clientHeight;
 
 // Keep fewer live canvases around the viewport on mobile devices.
-const buffer = element.clientHeight * (isMobileViewport ? 0.75 : 1.0);
+// const buffer = element.clientHeight * (isMobileViewport ? 0.75 : 1.0);
+const buffer = element.clientHeight * (isMobileViewport ? 0.35 : 0.75);
 
 const windowTop = scrollTop - buffer;
 const windowBottom = viewportBottom + buffer;
@@ -455,25 +456,26 @@ const windowBottom = viewportBottom + buffer;
     }
     return (
       <Page
-        pageNumber={page}
-        className="mx-auto max-w-full"
-        width={pageWidth}
-        onLoadSuccess={(pdfPage) => updatePageRatio(page, pdfPage as PdfPageProxy)}
-        renderTextLayer
-        renderAnnotationLayer
-        onRenderSuccess={() => {
-          setLoadStage('ready');
-          if (allowSnapshot) snapshotCurrentPage();
-        }}
-        loading={
-          <div
-            style={{ height: Math.round(pageWidth * (ratios[page] ?? DEFAULT_RATIO)) }}
-            className="flex items-center justify-center rounded bg-card shadow-md"
-          >
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          </div>
-        }
-      />
+  pageNumber={page}
+  className="mx-auto max-w-full"
+  width={pageWidth}
+  devicePixelRatio={isMobileViewport ? 1 : Math.min(window.devicePixelRatio || 1, 2)}
+  onLoadSuccess={(pdfPage) => updatePageRatio(page, pdfPage as PdfPageProxy)}
+  renderTextLayer
+  renderAnnotationLayer
+  onRenderSuccess={() => {
+    setLoadStage('ready');
+    if (allowSnapshot) snapshotCurrentPage();
+  }}
+  loading={
+    <div
+      style={{ height: Math.round(pageWidth * (ratios[page] ?? DEFAULT_RATIO)) }}
+      className="flex items-center justify-center rounded bg-card shadow-md"
+    >
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+    </div>
+  }
+/>
     );
   };
 
