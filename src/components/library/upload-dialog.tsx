@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FileDrop } from '@/components/shared/file-drop';
+import { generatePdfCoverBlobFromFile } from '@/lib/books/pdf-cover';
 import { cn } from '@/lib/utils';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
@@ -44,6 +45,44 @@ function guessMime(file: File): string {
   if (name.endsWith('.pdf')) return 'application/pdf';
   if (name.endsWith('.epub')) return 'application/epub+zip';
   return 'application/octet-stream';
+}
+
+/**
+ * Generates the book cover from the PDF's first page (file is already in
+ * memory — no extra download), stores it in the private `book-covers` bucket
+ * and registers it on the book. Fire-and-forget: the upload result is never
+ * affected; when it lands, `onDone` refreshes the shelf so the real cover
+ * replaces the gradient placeholder within a second or two.
+ */
+async function attachGeneratedCover(
+  bookId: string,
+  file: File,
+  uid: string,
+  onDone: () => void
+): Promise<void> {
+  try {
+    const blob = await generatePdfCoverBlobFromFile(file);
+    if (!blob) return;
+
+    const supabase = createClient();
+    const coverPath = `${uid}/${bookId}/cover-${Date.now()}.jpg`;
+    const { error: uploadError } = await supabase.storage
+      .from('book-covers')
+      .upload(coverPath, blob, { contentType: 'image/jpeg', upsert: true });
+    if (uploadError) throw new Error(uploadError.message);
+
+    const response = await fetch(`/api/books/${bookId}/cover`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coverPath }),
+    });
+    if (!response.ok) throw new Error('Cover registration failed');
+
+    onDone();
+  } catch (error) {
+    // Cosmetic only — the backfill pass can still pick the book up later.
+    console.warn('[covers] auto cover generation failed for', bookId, error);
+  }
 }
 
 /**
@@ -159,6 +198,11 @@ export function UploadDialog({ open, onOpenChange, userId, aiConfigured, onUploa
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ bookId }),
           });
+        }
+
+        if (guessMime(target) === 'application/pdf') {
+          // Fire-and-forget: derive the cover from the PDF's first page.
+          void attachGeneratedCover(bookId, target, authUserId, () => onUploaded());
         }
 
         setItemState(item.id, { state: 'done' });

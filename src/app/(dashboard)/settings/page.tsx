@@ -1,4 +1,5 @@
-import { requirePageUser } from '@/lib/auth';
+import { createClient } from '@/lib/supabase/server';
+import { redirect } from 'next/navigation';
 import { getProfile } from '@/services/profile.service';
 import { getAiStatus } from '@/services/ai.service';
 import { hasAdminClient } from '@/lib/supabase/admin';
@@ -9,7 +10,11 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Settings' };
 
 export default async function SettingsPage() {
-  const user = await requirePageUser();
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
 
   const [profile, ai] = await Promise.all([getProfile(user.id), Promise.resolve(getAiStatus())]);
 

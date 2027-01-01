@@ -20,6 +20,7 @@ import { UploadDialog } from '@/components/library/upload-dialog';
 import { EditBookDialog } from '@/components/library/edit-book-dialog';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useCoverBackfill } from '@/hooks/use-cover-backfill';
 import { toast } from 'sonner';
 import type { BookFormat } from '@/types';
 
@@ -77,7 +78,14 @@ export function LibraryView({ initialBooks, initialTotal, genres, aiConfigured, 
         }
         const page: BookCardItem[] = payload.data?.books ?? [];
         setTotal(payload.data?.total ?? page.length);
-        setBooks((current) => (append ? [...current, ...page] : page));
+        setBooks((current) => {
+          if (!append) return page;
+          // Append-only: filter out ids we already hold so an offset drift
+          // (e.g. a book added while paginating) can never duplicate a card.
+          const known = new Set(current.map((book) => book.id));
+          const fresh = page.filter((book) => !known.has(book.id));
+          return [...current, ...fresh];
+        });
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not load your library');
       } finally {
@@ -96,6 +104,31 @@ export function LibraryView({ initialBooks, initialTotal, genres, aiConfigured, 
     void refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery, status, format, genre, sort]);
+
+  // Existing PDF books still missing a cover: the backfill renders page 1 of
+  // each in the background. Each finished cover is patched into the local
+  // list in place — the BookCard's useSignedCover picks up the new
+  // `cover_path` and loads the image on its own. This callback must NOT
+  // refetch the list: a full refetch replaces `books` with the first page
+  // only, which silently reset any Load More pagination back to 60 books
+  // every time a background cover finished.
+  const coverJobIds = useMemo(
+    () =>
+      books
+        .filter((book) => !book.cover_path && book.formats.includes('pdf'))
+        .map((book) => book.id),
+    [books]
+  );
+  useCoverBackfill(
+    coverJobIds,
+    useCallback((bookId: string, coverPath: string) => {
+      setBooks((current) =>
+        current.map((book) =>
+          book.id === bookId ? { ...book, cover_path: coverPath } : book
+        )
+      );
+    }, [])
+  );
 
   const hasFilters = useMemo(
     () =>

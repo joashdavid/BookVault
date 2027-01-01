@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
-import { BookCover } from '@/components/shared/book-cover';
+import { AutoBookCover } from '@/components/shared/auto-book-cover';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { CollectionDialog } from '@/components/collections/collection-dialog';
 import { ManageBooksDialog } from '@/components/collections/manage-books-dialog';
@@ -104,9 +104,9 @@ export function CollectionsView({ initialCollections, books }: CollectionsViewPr
           action={{ label: 'Create your first collection', onClick: () => setDialog({ kind: 'create' }) }}
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="collections-grid">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="collections-grid">
           {collections.map((collection) => (
-            <div key={collection.id} className="group rounded-xl border bg-card p-4 shadow-sm" data-testid="collection-card">
+            <div key={collection.id} className="group min-w-0 rounded-xl border bg-card p-4 shadow-sm" data-testid="collection-card">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -147,7 +147,7 @@ export function CollectionsView({ initialCollections, books }: CollectionsViewPr
                 {collection.sample_books.length > 0 ? (
                   collection.sample_books.map((book) => (
                     <div key={book.id} className="w-12">
-                      <BookCover seed={book.id} title={book.title} className="shadow-sm" />
+                      <AutoBookCover bookId={book.id} coverPath={book.cover_path} seed={book.id} title={book.title} className="shadow-sm" />
                     </div>
                   ))
                 ) : (

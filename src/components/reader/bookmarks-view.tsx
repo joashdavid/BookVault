@@ -110,11 +110,11 @@ export function BookmarksView({ initialBookmarks, initialNotes }: BookmarksViewP
               action={query ? undefined : { label: 'Open the library', href: '/library' }}
             />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2" data-testid="notes-list">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="notes-list">
               {filteredNotes.map((note) => (
-                <div key={note.id} className="group rounded-xl border bg-card p-4 shadow-sm">
+                <div key={note.id} className="group min-w-0 rounded-xl border bg-card p-4 shadow-sm">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <Link href={`/library/${note.book_id}`} className="truncate text-sm font-semibold hover:underline">
+                    <Link href={`/library/${note.book_id}`} className="min-w-0 truncate text-sm font-semibold hover:underline">
                       {note.book?.title ?? 'Unknown book'}
                     </Link>
                     <span className="flex items-center gap-1">
@@ -158,11 +158,11 @@ export function BookmarksView({ initialBookmarks, initialNotes }: BookmarksViewP
               action={query ? undefined : { label: 'Open the library', href: '/library' }}
             />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2" data-testid="bookmarks-list">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="bookmarks-list">
               {filteredBookmarks.map((bookmark) => (
-                <div key={bookmark.id} className="group rounded-xl border bg-card p-4 shadow-sm">
+                <div key={bookmark.id} className="group min-w-0 rounded-xl border bg-card p-4 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <Link href={`/library/${bookmark.book_id}`} className="truncate text-sm font-semibold hover:underline">
+                    <Link href={`/library/${bookmark.book_id}`} className="min-w-0 truncate text-sm font-semibold hover:underline">
                       {bookmark.book?.title ?? 'Unknown book'}
                     </Link>
                     <Button

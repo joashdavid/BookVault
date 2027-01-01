@@ -1,12 +1,18 @@
 import { NextResponse } from 'next/server';
 import { ZodError, type ZodType, type z } from 'zod';
-import { requireApiUser } from '@/lib/auth';
-import { ApiError } from '@/lib/errors';
+import { createClient } from '@/lib/supabase/server';
 
-// Re-exported for backwards compatibility — every service and route handler
-// imports ApiError from '@/lib/api'. The class itself lives in lib/errors.ts
-// so lib/auth.ts can use it without a circular import.
-export { ApiError };
+/** Typed error for route handlers — safe to serialize to the client. */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code: string = 'error'
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
 export function jsonOk<T>(data: T, init?: ResponseInit): NextResponse {
   return NextResponse.json({ data }, init);
@@ -36,15 +42,15 @@ export function handleApiError(err: unknown): NextResponse {
   );
 }
 
-/**
- * Resolves the authenticated user or throws a 401 ApiError.
- *
- * Delegates to the per-request cached `getAuthedUser` so pages and route
- * handlers that call this multiple times (layout + page, or several services)
- * share one Supabase auth round-trip instead of one per call — a direct fix
- * for slow navigation. Same signature and behaviour as before.
- */
-export const requireUser = requireApiUser;
+/** Resolves the authenticated user or throws a 401 ApiError. */
+export async function requireUser() {
+  const supabase = createClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    throw new ApiError(401, 'You must be signed in to do that.', 'unauthenticated');
+  }
+  return data.user;
+}
 
 export async function parseBody<S extends ZodType>(request: Request, schema: S): Promise<z.infer<S>> {
   let json: unknown;

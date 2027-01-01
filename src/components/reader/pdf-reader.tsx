@@ -153,14 +153,14 @@ const PageSlot = memo(function PageSlot({
         alt={`Page ${page}`}
         width={snapshot.width}
         draggable={false}
-        className="mx-auto block h-auto rounded shadow-md"
+        className="mx-auto block h-auto max-w-full rounded shadow-md"
       />
     );
   }
   return (
     <Page
       pageNumber={page}
-      className="mx-auto"
+      className="mx-auto max-w-full"
       width={pageWidth}
       devicePixelRatio={slotPixelRatio}
       renderTextLayer
@@ -409,14 +409,6 @@ export function PdfReader({
 
   const effectiveScale = baseWidth > 0 ? pageWidth / baseWidth : 1;
 
-  // The rendered page is wider than the viewport when zoomed beyond fit width
-  // (custom zoom, actual size on large pages). Touch devices must then be able
-  // to pan horizontally — with a static `touch-pan-y` the right side of the
-  // page was unreachable, which read as "continuous scroll not responsive" on
-  // mobile. Fit-width / fit-page (≤ viewport) stays vertical-only so the
-  // single-mode swipe page-turn keeps working.
-  const canPanX = baseWidth > 0 && pageWidth > baseWidth + 1;
-
   const heightOf = useCallback(
     (page: number) => Math.round(pageWidth * ratioOf(page)),
     [pageWidth, ratioOf]
@@ -631,27 +623,6 @@ export function PdfReader({
     }
   }, [mode, offsets, heightOf]);
 
-  // ── Horizontal centering on zoom / resize ──────────────────────────────────
-  // When the rendered width changes (zoom, fit switch, container resize) and
-  // the page is now wider than the viewport, it would start left-aligned with
-  // its right side cut off. Center the visible slice once per width change;
-  // any panning the user does afterwards is left untouched. Zooming back out
-  // resets the horizontal offset so pages re-center under the toolbar.
-  const lastCenterKeyRef = useRef('');
-  useEffect(() => {
-    const element = viewerRef.current;
-    if (!element || container.width === 0) return;
-    const key = `${Math.round(pageWidth)}x${container.width}`;
-    if (lastCenterKeyRef.current === key) return;
-    lastCenterKeyRef.current = key;
-    const overflow = element.scrollWidth - element.clientWidth;
-    if (overflow > 2) {
-      element.scrollLeft = overflow / 2;
-    } else if (element.scrollLeft !== 0) {
-      element.scrollLeft = 0;
-    }
-  }, [pageWidth, container.width]);
-
   // ── Virtualization: track the scroll position (rAF-throttled) ──────────────
   useEffect(() => {
     if (mode !== 'continuous') return;
@@ -752,46 +723,6 @@ export function PdfReader({
   }, []);
 
   // ── Touch: pinch-zoom (both modes) + swipe (single mode) ───────────────────
-  // Pinch updates are debounced (~140 ms trailing): every raw touchmove used
-  // to commit a new width, remounting every visible canvas mid-gesture. On a
-  // real phone that blanked pages constantly — "continuous scroll feels
-  // broken". The label now settles in bursts and canvases re-render only when
-  // the gesture pauses or ends (flush on touchend).
-  const pinchCommitRef = useRef<{ timer: number | null; pending: number | null }>({
-    timer: null,
-    pending: null,
-  });
-  const commitPinchZoom = useCallback((value: number) => {
-    setFitMode('custom');
-    setZoom(value);
-  }, []);
-  const queuePinchZoom = useCallback(
-    (value: number) => {
-      const state = pinchCommitRef.current;
-      state.pending = value;
-      if (state.timer != null) return;
-      state.timer = window.setTimeout(() => {
-        state.timer = null;
-        if (state.pending != null) {
-          commitPinchZoom(state.pending);
-          state.pending = null;
-        }
-      }, 140);
-    },
-    [commitPinchZoom]
-  );
-  const flushPinchZoom = useCallback(() => {
-    const state = pinchCommitRef.current;
-    if (state.timer != null) {
-      window.clearTimeout(state.timer);
-      state.timer = null;
-    }
-    if (state.pending != null) {
-      commitPinchZoom(state.pending);
-      state.pending = null;
-    }
-  }, [commitPinchZoom]);
-
   const handleViewerTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
     if (event.touches.length === 2) {
       const [a, b] = [event.touches[0], event.touches[1]];
@@ -809,12 +740,12 @@ export function PdfReader({
     const [a, b] = [event.touches[0], event.touches[1]];
     const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
     const next = Math.min(5, Math.max(0.35, pinch.startRatio * (dist / pinch.startDist)));
-    queuePinchZoom(+next.toFixed(3));
+    setFitMode('custom');
+    setZoom(+next.toFixed(3));
   };
 
   const handleViewerTouchEnd = () => {
     pinchRef.current = null;
-    flushPinchZoom();
   };
 
   const handleSinglePageTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
@@ -835,9 +766,6 @@ export function PdfReader({
     const start = swipeStartRef.current;
     swipeStartRef.current = null;
     if (mode !== 'single' || !start || event.changedTouches.length !== 1) return;
-    // Zoomed beyond fit width the same one-finger gesture pans the page
-    // (touch-action pan-x) — it must not also turn the page.
-    if (canPanX) return;
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
@@ -962,7 +890,7 @@ export function PdfReader({
               ref={pageInputRef}
               aria-label="Page number"
               inputMode="numeric"
-              className="h-9 w-10 rounded-md border bg-card px-1 text-center text-sm outline-none focus:ring-2 focus:ring-ring sm:h-8 sm:w-12"
+              className="h-9 w-12 rounded-md border bg-card px-1 text-center text-sm outline-none focus:ring-2 focus:ring-ring sm:h-8"
               value={pageNumber}
               data-testid="reader-page-input"
               onChange={(event) => {
@@ -984,12 +912,9 @@ export function PdfReader({
           </Button>
         </div>
 
-        {/* zoom lives in the ⋮ menu on phones: the inline group + page nav
-            + mode toggles cannot fit one row on ≤430px, and the wrapped
-            second row pushed the ⋮ trigger off-screen. */}
-        <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden="true" />
+        <span className="mx-0.5 h-6 w-px bg-border" aria-hidden="true" />
 
-        <div className="hidden items-center gap-0.5 sm:flex" data-testid="reader-zoom-group">
+        <div className="flex items-center gap-0.5" data-testid="reader-zoom-group">
           <Button
             variant="ghost"
             size="icon"
@@ -1070,13 +995,6 @@ export function PdfReader({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem onClick={() => applyZoom(0.15)} data-testid="reader-zoom-in-menu">
-              <Plus /> Zoom in
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => applyZoom(-0.15)} data-testid="reader-zoom-out-menu">
-              <Minus /> Zoom out
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             {fitButtons.map((fit) => (
               <DropdownMenuItem
                 key={fit.mode}
@@ -1182,8 +1100,7 @@ export function PdfReader({
       {/* document */}
       <div
         ref={viewerRef}
-        className="min-h-0 min-w-0 flex-1 overscroll-contain overflow-auto bg-neutral-200 p-2 thin-scroll dark:bg-neutral-950 sm:p-4"
-        style={{ touchAction: canPanX ? 'pan-x pan-y' : 'pan-y' }}
+        className="min-h-0 min-w-0 flex-1 touch-pan-y overscroll-contain overflow-auto bg-neutral-200 p-2 thin-scroll dark:bg-neutral-950 sm:p-4"
         data-testid="pdf-viewer"
         onTouchStart={handleViewerTouchStart}
         onTouchMove={handleViewerTouchMove}
@@ -1234,14 +1151,14 @@ export function PdfReader({
                         alt={`Page ${pageNumber}`}
                         width={snapshot.width}
                         draggable={false}
-                        className="block h-auto rounded shadow-md"
+                        className="block h-auto max-w-full rounded shadow-md"
                       />
                     );
                   }
                   return (
                     <Page
                       key={cacheKey(pageNumber, pageWidth)}
-                      className="mx-auto"
+                      className="mx-auto max-w-full"
                       pageNumber={pageNumber}
                       width={pageWidth}
                       devicePixelRatio={pixelRatio}
@@ -1267,7 +1184,7 @@ export function PdfReader({
                 })()}
               </div>
             ) : (
-              <div className="mx-auto flex flex-col items-center" style={{ width: pageWidth }}>
+              <div className="mx-auto flex max-w-full flex-col items-center" style={{ width: pageWidth }}>
                 {Array.from({ length: Math.max(numPages, 1) }, (_, index) => index + 1).map((page) => {
                   const visible = page >= renderWindow.lo && page <= renderWindow.hi;
                   const snapshot = visible ? canvasCacheRef.current.get(cacheKey(page, pageWidth)) ?? null : null;
