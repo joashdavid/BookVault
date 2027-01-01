@@ -120,7 +120,12 @@ export function AppShell({ email, displayName, children }: AppShellProps) {
         </div>
       ) : null}
 
-      <div className="flex flex-1 flex-col lg:pl-60">
+      {/* min-w-0: as a row-flex item this element's automatic minimum is its
+          content min-content — without the clamp, any nowrap text anywhere on
+          a page (truncate titles, activity rows) pushes the entire shell past
+          the phone viewport and the app renders like a zoomed-out desktop
+          site. The clamp caps the shell at the viewport on every page. */}
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70">
           <Button
             variant="ghost"

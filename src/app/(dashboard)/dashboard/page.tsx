@@ -8,96 +8,20 @@ import {
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { AutoBookCover } from '@/components/shared/auto-book-cover';
-import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
+import {
+  ContinueReadingCard,
+  RecentBookCard,
+  StatCard,
+  type ReadingBookView,
+} from '@/components/dashboard/dashboard-cards';
 import { getDashboardData } from '@/services/stats.service';
 import { requireUser } from '@/lib/api';
 import { formatReadingTime, formatRelativeTime } from '@/lib/utils';
-import type { BookListItem } from '@/types';
 
 export const dynamic = 'force-dynamic';
-
-function StatCard({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  href,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  icon: React.ComponentType<{ className?: string }>;
-  href: string;
-}) {
-  return (
-    <Link href={href} className="group block" data-testid="stat-card">
-      <Card className="transition-shadow group-hover:shadow-md">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-muted-foreground">{label}</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Icon className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-semibold tracking-tight md:text-3xl">{value}</p>
-          {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
-        </CardContent>
-      </Card>
-    </Link>
-  );
-}
-
-function ContinueReadingCard({ book }: { book: ReadingBookView }) {
-  return (
-    <Link
-      href={`/reader/${book.id}`}
-      className="group flex min-w-0 gap-4 rounded-xl border bg-card p-3 shadow-sm transition-shadow hover:shadow-md"
-      data-testid="continue-reading-card"
-    >
-      <div className="w-16 shrink-0 sm:w-20">
-        <AutoBookCover bookId={book.id} coverPath={book.cover_path} seed={book.id} title={book.title} author={book.author} />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">{book.title}</p>
-          <p className="truncate text-xs text-muted-foreground">{book.author ?? 'Unknown author'}</p>
-        </div>
-        <div className="mt-2 space-y-1.5">
-          <Progress value={book.progress_percent} className="h-1.5" />
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{Math.round(book.progress_percent)}%</span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3 w-3" /> {formatReadingTime(book.total_reading_seconds)}
-            </span>
-          </div>
-        </div>
-      </div>
-    </Link>
-  );
-}
-
-interface ReadingBookView extends BookListItem {
-  total_reading_seconds: number;
-}
-
-function RecentBookCard({ book }: { book: BookListItem }) {
-  return (
-    <Link
-      href={`/library/${book.id}`}
-      className="group block min-w-0"
-      data-testid="recent-book-card"
-    >
-      <div className="transition-transform group-hover:-translate-y-0.5">
-        <AutoBookCover bookId={book.id} coverPath={book.cover_path} seed={book.id} title={book.title} author={book.author} />
-      </div>
-      <p className="mt-2 truncate text-sm font-medium">{book.title}</p>
-      <p className="truncate text-xs text-muted-foreground">{book.author ?? 'Unknown author'}</p>
-    </Link>
-  );
-}
 
 const ACTIVITY_ICONS = {
   import: LibraryIcon,
@@ -162,15 +86,18 @@ export default async function DashboardPage() {
           />
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {data.continueReading.map((book) => (
+            {data.continueReading.map((book: ReadingBookView) => (
               <ContinueReadingCard key={book.id} book={book} />
             ))}
           </div>
         )}
       </section>
 
-      <div className="grid gap-8 lg:grid-cols-5">
-        <section className="lg:col-span-3 animate-in slide-up">
+      {/* Explicit 1-column template on mobile: without it the implicit `auto`
+          track sizes to the widest min-content (the nowrap activity titles)
+          and pushes the whole page past the phone viewport. */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-5">
+        <section className="animate-in slide-up lg:col-span-3">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold tracking-tight">Recently added</h2>
             <Link href="/library" className="text-sm text-primary hover:underline">
@@ -185,7 +112,9 @@ export default async function DashboardPage() {
               action={{ label: 'Upload your first book', href: '/library' }}
             />
           ) : (
-            <div className="grid grid-cols-3 gap-4 sm:grid-cols-4">
+            /* Two cover columns on phones (3 was cramped below 640px), then the
+               established 4-column shelf from `sm` upwards. */
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               {data.recentlyAdded.slice(0, 8).map((book) => (
                 <RecentBookCard key={book.id} book={book} />
               ))}
@@ -193,7 +122,7 @@ export default async function DashboardPage() {
           )}
         </section>
 
-        <section className="lg:col-span-2 animate-in slide-up">
+        <section className="animate-in slide-up lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold tracking-tight">Recent activity</h2>
           </div>
@@ -256,9 +185,9 @@ export default async function DashboardPage() {
                 href="/collections"
                 className="group min-w-0 rounded-xl border bg-card p-4 shadow-sm transition-shadow hover:shadow-md"
               >
-                <div className="flex items-center justify-between">
-                  <p className="truncate font-semibold">{collection.name}</p>
-                  <Badge variant="muted">{collection.book_count} books</Badge>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 truncate font-semibold">{collection.name}</p>
+                  <Badge variant="muted" className="shrink-0">{collection.book_count} books</Badge>
                 </div>
                 {collection.description ? (
                   <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
