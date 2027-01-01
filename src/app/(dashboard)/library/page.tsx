@@ -1,6 +1,5 @@
-import { createClient } from '@/lib/supabase/server';
-import { redirect } from 'next/navigation';
-import { countBooks, listBooks, listGenres } from '@/services/books.service';
+import { requirePageUser } from '@/lib/auth';
+import { listBooks, listGenres, countBooks } from '@/services/books.service';
 import { LibraryView } from '@/components/library/library-view';
 import { getAiStatus } from '@/services/ai.service';
 
@@ -11,11 +10,7 @@ export const metadata = { title: 'My Library' };
 const LIBRARY_PAGE_SIZE = 60;
 
 export default async function LibraryPage() {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const user = await requirePageUser();
 
   // First page + exact total; further pages load client-side on demand.
   const [books, genres, total] = await Promise.all([

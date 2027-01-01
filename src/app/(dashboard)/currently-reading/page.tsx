@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { BookOpenCheck, Clock } from 'lucide-react';
 import { listCurrentlyReading } from '@/services/progress.service';
-import { requireUser } from '@/lib/api';
+import { requirePageUser } from '@/lib/auth';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
 import { BookCover } from '@/components/shared/book-cover';
@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Currently Reading' };
 
 export default async function CurrentlyReadingPage() {
-  const user = await requireUser();
+  const user = await requirePageUser();
   const books = await listCurrentlyReading(48);
 
   return (

@@ -1,5 +1,4 @@
-import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { requirePageUser } from '@/lib/auth';
 import { getProfile } from '@/services/profile.service';
 import { AppShell } from '@/components/dashboard/app-shell';
 
@@ -8,15 +7,12 @@ export const dynamic = 'force-dynamic';
 /**
  * Authenticated layout: server-side session check (defence in depth with the
  * middleware) + profile, then the responsive shell with the sidebar.
+ *
+ * `requirePageUser` is cached per request, so the layout and the page below
+ * share a single Supabase auth round-trip instead of one each.
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    redirect('/login');
-  }
+  const user = await requirePageUser();
 
   let displayName: string | null = null;
   try {

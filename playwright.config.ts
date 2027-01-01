@@ -18,6 +18,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
+  // Dev-server on-demand compilation under parallel workers can exceed the
+  // 30s default on cold caches (auth pages, reader route, mock backend).
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
   reporter: process.env.CI
     ? [['github'], ['html', { open: 'never' }]]
     : [['list'], ['html', { open: 'never' }]],

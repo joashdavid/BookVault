@@ -1,6 +1,6 @@
 import { Award, BookMarked, Flame, Timer } from 'lucide-react';
 import { getStatistics } from '@/services/stats.service';
-import { requireUser } from '@/lib/api';
+import { requirePageUser } from '@/lib/auth';
 import { PageHeader } from '@/components/shared/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatReadingTime } from '@/lib/utils';
@@ -26,7 +26,7 @@ function StatTile({ label, value, icon: Icon }: { label: string; value: string; 
 }
 
 export default async function StatisticsPage() {
-  const user = await requireUser();
+  const user = await requirePageUser();
   const data = await getStatistics(user.id);
 
   const maxMinutes = Math.max(data.goalMinutes, ...data.dailyMinutes.map((day) => day.minutes), 30);

@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
 import { getDashboardData } from '@/services/stats.service';
-import { requireUser } from '@/lib/api';
+import { requirePageUser } from '@/lib/auth';
 import { formatReadingTime, formatRelativeTime } from '@/lib/utils';
 import type { BookListItem } from '@/types';
 
@@ -33,9 +33,9 @@ function StatCard({
   href: string;
 }) {
   return (
-    <Link href={href} className="group block" data-testid="stat-card">
+    <Link href={href} className="group block min-w-0" data-testid="stat-card">
       <Card className="transition-shadow group-hover:shadow-md">
-        <CardContent className="p-5">
+        <CardContent className="p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">{label}</span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -54,7 +54,7 @@ function ContinueReadingCard({ book }: { book: ReadingBookView }) {
   return (
     <Link
       href={`/reader/${book.id}`}
-      className="group flex gap-4 rounded-xl border bg-card p-3 shadow-sm transition-shadow hover:shadow-md"
+      className="group flex min-w-0 gap-4 rounded-xl border bg-card p-3 shadow-sm transition-shadow hover:shadow-md"
       data-testid="continue-reading-card"
     >
       <div className="w-16 shrink-0 sm:w-20">
@@ -87,7 +87,7 @@ function RecentBookCard({ book }: { book: BookListItem }) {
   return (
     <Link
       href={`/library/${book.id}`}
-      className="group block"
+      className="group block min-w-0"
       data-testid="recent-book-card"
     >
       <div className="transition-transform group-hover:-translate-y-0.5">
@@ -108,7 +108,7 @@ const ACTIVITY_ICONS = {
 } as const;
 
 export default async function DashboardPage() {
-  const user = await requireUser();
+  const user = await requirePageUser();
   const data = await getDashboardData(user.id);
   const { stats } = data;
 
@@ -169,8 +169,8 @@ export default async function DashboardPage() {
         )}
       </section>
 
-      <div className="grid gap-8 lg:grid-cols-5">
-        <section className="lg:col-span-3 animate-in slide-up">
+      <div className="grid min-w-0 gap-8 lg:grid-cols-5">
+        <section className="min-w-0 lg:col-span-3 animate-in slide-up">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold tracking-tight">Recently added</h2>
             <Link href="/library" className="text-sm text-primary hover:underline">
@@ -193,7 +193,7 @@ export default async function DashboardPage() {
           )}
         </section>
 
-        <section className="lg:col-span-2 animate-in slide-up">
+        <section className="min-w-0 lg:col-span-2 animate-in slide-up">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold tracking-tight">Recent activity</h2>
           </div>

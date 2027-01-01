@@ -1,5 +1,4 @@
-import { createClient } from '@/lib/supabase/server';
-import { redirect } from 'next/navigation';
+import { requirePageUser } from '@/lib/auth';
 import { listBooks } from '@/services/books.service';
 import { getAiStatus } from '@/services/ai.service';
 import { AiAssistantView } from '@/components/ai/ai-assistant-view';
@@ -13,11 +12,7 @@ export default async function AiAssistantPage({
 }: {
   searchParams: { bookId?: string };
 }) {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  await requirePageUser();
 
   const [books, ai] = await Promise.all([listBooks({ sort: 'title' }), Promise.resolve(getAiStatus())]);
   const preselected = searchParams.bookId && books.some((book) => book.id === searchParams.bookId)

@@ -1,6 +1,7 @@
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { BookOpen } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
+import { requirePageUser } from '@/lib/auth';
 import { getBookWithMeta, getBookFileUrl } from '@/services/books.service';
 import { listBookBookmarks } from '@/services/bookmarks.service';
 import { listBookNotes } from '@/services/notes.service';
@@ -15,10 +16,7 @@ export const metadata = { title: 'Reader' };
 
 export default async function ReaderPage({ params }: { params: { bookId: string } }) {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const user = await requirePageUser();
 
   const book = await getBookWithMeta(params.bookId).catch(() => null);
   if (!book) notFound();

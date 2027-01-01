@@ -120,7 +120,12 @@ export function AppShell({ email, displayName, children }: AppShellProps) {
         </div>
       ) : null}
 
-      <div className="flex flex-1 flex-col lg:pl-60">
+      {/* min-w-0: without it, any nowrap/truncated content deep inside a page
+          (activity feed, result-card titles…) propagates its intrinsic
+          min-content width up this flex chain — the column refuses to shrink
+          below ~660px and every (dashboard) page overflows horizontally on
+          phones, reading as "the web version" on mobile. */}
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70">
           <Button
             variant="ghost"

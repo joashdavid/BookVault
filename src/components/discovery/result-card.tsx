@@ -61,7 +61,7 @@ export function DiscoveryResultCard({ book, imported, onImport }: DiscoveryResul
   };
 
   return (
-    <div className="flex gap-4 rounded-xl border bg-card p-4 shadow-sm" data-testid="discover-result-card">
+    <div className="flex min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm sm:gap-4 sm:p-4" data-testid="discover-result-card">
       <ResultCover book={book} />
 
       <div className="min-w-0 flex-1 space-y-1.5">

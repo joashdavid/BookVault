@@ -80,8 +80,10 @@ export function DiscoverView({ aiConfigured }: DiscoverViewProps) {
         description="Search Google Books, Open Library and Project Gutenberg. Public-domain books can be imported with their files; everything else links to legitimate previews, libraries and purchase sources."
       />
 
+      {/* Mobile: input gets its own row and the catalogue select flexes so
+          the Search button always stays on-screen instead of overflowing. */}
       <div className="flex flex-wrap items-center gap-2" data-testid="discover-search">
-        <div className="relative min-w-[200px] flex-1 sm:max-w-md">
+        <div className="relative min-w-0 flex-1 basis-full sm:basis-48 sm:max-w-md">
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Title, author or ISBN…"
@@ -95,7 +97,11 @@ export function DiscoverView({ aiConfigured }: DiscoverViewProps) {
           />
         </div>
         <Select value={source} onValueChange={(value) => setSource(value as SourceFilter)}>
-          <SelectTrigger className="w-[190px]" aria-label="Catalogue" data-testid="discover-source">
+          <SelectTrigger
+            className="min-w-0 flex-1 sm:w-[190px] sm:flex-none"
+            aria-label="Catalogue"
+            data-testid="discover-source"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

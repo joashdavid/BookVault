@@ -22,7 +22,12 @@ export * from './database.types';
 export interface PdfPosition {
   type: 'pdf';
   page: number;
+  /** Zoom multiplier where 1 = fit width. */
   scale?: number;
+  /** Which zoom basis was active (fit width / fit page / actual size / custom). */
+  fit?: 'width' | 'page' | 'actual' | 'custom';
+  /** 0..1 position inside the page, for exact percent + mid-page restore. */
+  fraction?: number;
 }
 
 export interface EpubPosition {

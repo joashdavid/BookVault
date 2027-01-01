@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { ArrowLeft, Bookmark as BookmarkIcon, NotebookPen } from 'lucide-react';
-import { createClient } from '@/lib/supabase/server';
+import { requirePageUser } from '@/lib/auth';
 import { getBookWithMeta } from '@/services/books.service';
 import { listBookNotes } from '@/services/notes.service';
 import { listBookBookmarks } from '@/services/bookmarks.service';
@@ -17,11 +17,7 @@ import { formatBytes, formatDate, formatReadingTime } from '@/lib/utils';
 export const dynamic = 'force-dynamic';
 
 export default async function BookDetailPage({ params }: { params: { bookId: string } }) {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  await requirePageUser();
 
   const book = await getBookWithMeta(params.bookId).catch(() => null);
   if (!book) notFound();
