@@ -11,7 +11,10 @@ export async function GET(request: Request) {
   try {
     await requireUser();
     const filters = parseQuery(request, bookListQuerySchema);
-    const [books, total] = await Promise.all([listBooks(filters), countBooks()]);
+    // The total must reflect the SAME filters as the page — otherwise the
+    // library header and the Load More counter keep promising unfiltered
+    // books while the grid shows a filtered set.
+    const [books, total] = await Promise.all([listBooks(filters), countBooks(filters)]);
     return jsonOk({ books, total });
   } catch (err) {
     return handleApiError(err);

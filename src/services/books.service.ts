@@ -112,37 +112,123 @@ function looksLikeRealTitle(title: string): boolean {
   return !/untitled|unknown|microsoft|(\.docx?|\.pdf)|indesign/i.test(title);
 }
 
+const BOOK_LIST_COLUMNS =
+  'id, title, author, category, cover_path, source, page_count, created_at';
+
+/**
+ * Select spec for the library LIST query.
+ *
+ * PostgREST ≥ v12 resolves filters on embedded resources against the SELECT
+ * tree, so any embed a filter references MUST be present in the select. When
+ * that embed also carries an `!inner` hint, the parent rows are restricted
+ * (semi-join):
+ *   - `book_files!inner(id, ...)` + `book_files.format=eq.pdf` → only books
+ *     carrying at least one file in that format; the embed stays trimmed to
+ *     the matching rows, so the wire shape is identical to the plain embed.
+ *   - `reading_progress!inner(status, ...)` + `reading_progress.status=eq.X`
+ *     → only books whose progress row has status X.
+ * On reads, `!inner` compiles to `INNER JOIN LATERAL (... json_agg ...) ON
+ * agg IS NOT NULL`; on `count=exact` queries, to `EXISTS (...)` — the same
+ * predicates for the page and the total.
+ */
+function bookListSelect(filters: BookListFilters): string {
+  const filesEmbed = filters.format
+    ? 'book_files!inner(id, format, file_size_bytes)'
+    : 'book_files(id, format, file_size_bytes)';
+  const progressEmbed =
+    filters.status === 'reading' || filters.status === 'completed'
+      ? 'reading_progress!inner(status, progress_percent, last_read_at)'
+      : 'reading_progress(status, progress_percent, last_read_at)';
+  return `${BOOK_LIST_COLUMNS}, ${filesEmbed}, ${progressEmbed}`;
+}
+
+/**
+ * Select spec for the COUNT query: `id` plus ONLY the embeds the active
+ * filters reference. PostgREST compiles `count=exact` as EXISTS subqueries
+ * over the select-tree embeds, so a referenced embed MUST be in the select —
+ * with an `!inner` hint for positive filters, or as a plain embed for the
+ * `not_started` anti-join (`reading_progress=is.null` compiles to
+ * NOT EXISTS). Leaving the embed out makes the hint degrade into a filter on
+ * a nonexistent top-level column and the whole count query fails.
+ */
+function bookCountSelect(filters: BookListFilters): string {
+  const parts = ['id'];
+  if (filters.format) parts.push('book_files!inner(id)');
+  if (filters.status === 'reading' || filters.status === 'completed') {
+    parts.push('reading_progress!inner(status)');
+  } else if (filters.status === 'not_started') {
+    parts.push('reading_progress(status)');
+  }
+  return parts.join(', ');
+}
+
+/**
+ * Minimal structural view of the PostgREST builder methods we chain. Every
+ * method returns the same builder, which lets listBooks and countBooks share
+ * ONE predicate implementation — the filter set and the total can never drift
+ * apart.
+ */
+interface FilterChaining<T> {
+  or(expression: string): T;
+  ilike(column: string, pattern: string): T;
+  eq(column: string, value: unknown): T;
+  in(column: string, values: ReadonlyArray<unknown>): T;
+  is(column: string, value: null): T;
+}
+
+/**
+ * WHERE conditions shared by the list page and the count query.
+ *
+ * Parent filtering via embedded resources (PostgREST ≥ v12, current hosted
+ * Supabase):
+ *   - A bare `embed.col=op.v` filter only TRIMS the embedded rows — parents
+ *     are restricted by pairing it with an `!inner` hint on the same embed in
+ *     the select (see bookListSelect / bookCountSelect).
+ *   - `not_started` is an anti-join: trim the embed to reading/completed rows
+ *     with the column filter, then keep only parents with none left via the
+ *     documented `embed=is.null` null-hint (compiles to NOT EXISTS on
+ *     counts). The reading_progress embed is present in both selects, so the
+ *     hint resolves against the embed instead of a phantom column.
+ */
+function applyBookFilters<Q extends FilterChaining<Q>>(query: Q, filters: BookListFilters): Q {
+  let q = query;
+
+  const q2 = filters.q?.replace(/[,()%]/g, ' ').trim();
+  if (q2) {
+    q = q.or(`title.ilike.%${q2}%,author.ilike.%${q2}%`);
+  }
+  if (filters.author) {
+    q = q.ilike('author', `%${filters.author.replace(/[,()%]/g, ' ').trim()}%`);
+  }
+  if (filters.genre) {
+    q = q.eq('category', filters.genre);
+  }
+  if (filters.format) {
+    // Parent restriction comes from the `!inner` hint on book_files in the
+    // select; the returned embed is trimmed to the matching rows by the eq.
+    q = q.eq('book_files.format', filters.format);
+  }
+  if (filters.status === 'reading' || filters.status === 'completed') {
+    // Parent restriction comes from the `!inner` hint on reading_progress.
+    q = q.eq('reading_progress.status', filters.status);
+  } else if (filters.status === 'not_started') {
+    // "Not started" = no reading/completed progress row. The reader's RPC
+    // only ever writes 'reading'/'completed' rows, so this also matches
+    // books that were never opened (no progress row at all). Expressed as
+    // an anti-join over the trimmed embed: trim to reading/completed rows,
+    // then keep only books with none left.
+    q = q.in('reading_progress.status', ['reading', 'completed']);
+    q = q.is('reading_progress', null);
+  }
+  return q;
+}
+
 export async function listBooks(filters: BookListFilters = {}): Promise<BookListItem[]> {
   const supabase = createClient();
 
-  let query = supabase
-    .from('books')
-    .select(
-      'id, title, author, category, cover_path, source, page_count, created_at, book_files(id, format, file_size_bytes), reading_progress(status, progress_percent, last_read_at)'
-    );
+  let query = applyBookFilters(supabase.from('books').select(bookListSelect(filters)), filters);
 
-  const q = filters.q?.replace(/[,()%]/g, ' ').trim();
-  if (q) {
-    query = query.or(`title.ilike.%${q}%,author.ilike.%${q}%`);
-  }
-  if (filters.author) {
-    query = query.ilike('author', `%${filters.author.replace(/[,()%]/g, ' ').trim()}%`);
-  }
-  if (filters.genre) {
-    query = query.eq('category', filters.genre);
-  }
-  if (filters.format) {
-    query = query.eq('book_files.format', filters.format);
-  }
-
-  // Pagination applies server-side. The status filter is pushed into SQL for
-  // 'reading'/'completed' (embedded filter); 'not_started' keeps the JS filter
-  // because "no progress row" cannot be expressed as an embedded match.
-  const statusInDb = filters.status === 'reading' || filters.status === 'completed';
-  if (filters.status === 'reading' || filters.status === 'completed') {
-    query = query.eq('reading_progress.status', filters.status);
-  }
-
+  // Pagination applies server-side, inside the filtered set.
   if (filters.limit !== undefined) {
     const offset = filters.offset ?? 0;
     query = query.range(offset, Math.max(offset + filters.limit - 1, offset));
@@ -164,21 +250,24 @@ export async function listBooks(filters: BookListFilters = {}): Promise<BookList
     throw new ApiError(500, `Could not load your library: ${error.message}`, 'query_failed');
   }
 
-  let items = (data ?? []).map(toListItem);
-  if (!statusInDb && filters.status) {
-    items = items.filter((item) => item.status === filters.status);
-  }
-  return items;
+  // The select spec is built at runtime (it depends on the active filters),
+  // so supabase-js's type-level select parser degrades `data` to a generic
+  // error type — re-type it with the concrete wire shape we selected.
+  return ((data ?? []) as unknown as BookListRow[]).map(toListItem);
 }
 
-/** Exact number of books owned by the authenticated user (RLS-scoped). */
-export async function countBooks(): Promise<number> {
+/** Exact count of books matching the same predicates as listBooks
+ *  (RLS-scoped), so the UI total stays consistent with the filtered page. */
+export async function countBooks(filters: BookListFilters = {}): Promise<number> {
   const supabase = createClient();
-  const { count, error } = await supabase
-    .from('books')
-    .select('id', { count: 'exact', head: true });
+  const { count, error } = await applyBookFilters(
+    supabase.from('books').select(bookCountSelect(filters), { count: 'exact', head: true }),
+    filters
+  );
   if (error) {
-    throw new ApiError(500, 'Could not count your library.', 'query_failed');
+    // Surface the real PostgREST message — an opaque error code here once
+    // masked an embed-select mismatch that broke every filtered count.
+    throw new ApiError(500, `Could not count your library: ${error.message}`, 'query_failed');
   }
   return count ?? 0;
 }

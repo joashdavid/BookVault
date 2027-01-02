@@ -24,12 +24,10 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* Mirror of the page wrapper — explicit 1-column template on mobile so
-          the implicit `auto` track can never size past the phone viewport. */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-5">
+      <div className="grid gap-8 lg:grid-cols-5">
         <div className="space-y-3 lg:col-span-3">
           <Skeleton className="h-6 w-40" />
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-3 gap-4 sm:grid-cols-4">
             {Array.from({ length: 8 }).map((_, index) => (
               <div key={index} className="space-y-2">
                 <Skeleton className="aspect-[2/3] w-full" />
